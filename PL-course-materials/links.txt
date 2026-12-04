@@ -1,5 +1,5 @@
 # لینک‌های مستقیم دانلود — ترتیب مهم نیست؛ هر لینک با سایز/SHA-256 شناسایی و در مسیر درست قرار می‌گیرد
-# با ذخیرهٔ همین فایل، ورک‌فلو «Fetch PL course materials» خودکار اجرا می‌شود
+# ذخیرهٔ این فایل = اجرای خودکار «Fetch PL course materials» | trigger: run-1 2026-12-04
 URL_1=https://dl.telegramdownloader.net/dl/ds5yzyyj25.1796394869.713044df1ad81ee3
 URL_2=https://dl2.telegramdownloader.net/dl/4skc3zxu7t.1796395046.30906caf664f57f9
 URL_3=https://dl2.telegramdownloader.net/dl/dtb2nxeb25.1796395122.a0184a530148163d
