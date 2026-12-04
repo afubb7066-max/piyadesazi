@@ -1,0 +1,69 @@
+name: Fetch PL course materials
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'PL-course-materials/links.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-pl-materials
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch files from links.txt
+        run: |
+          set -uo pipefail
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+          L=PL-course-materials/links.txt
+          mkdir -p PL-course-materials/book PL-course-materials/slides PL-course-materials/sample-questions dl
+          get() { local key="$1" out="$2"; local url; url=$(grep "^${key}=" "$L" | head -1 | cut -d= -f2-); if [ -s "$out" ]; then echo "HAVE $out"; return 0; fi; if [ -n "$url" ] && [ "$url" != "PENDING" ]; then echo "GET $key"; curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 -A "$UA" -o "$out" "$url" || { echo "FAILED $key"; rm -f "$out"; }; else echo "SKIP $key (PENDING)"; fi; }
+          get BOOK_URL PL-course-materials/book/Concepts_of_Programming_Languages_10th_Sebesta.pdf
+          get SLIDES_URL PL-course-materials/slides/PL_Slides1-12.rar
+          get SAMPLES_URL PL-course-materials/sample-questions/PL_sample_questions.zip
+          get JOZVE_URL dl/jozve_PL.zip
+          get ARCHIVE_URL dl/Tarahi_Zaban_Barnamenevisi.zip
+
+      - name: Verify checksums
+        run: |
+          set -euo pipefail
+          v() { local f="$1" s="$2" h="$3"; if [ ! -s "$f" ]; then echo "MISSING $f"; return 0; fi; local got; got=$(stat -c%s "$f"); if [ "$got" != "$s" ]; then echo "SIZE-FAIL $f got=$got exp=$s"; exit 1; fi; local gsha; gsha=$(sha256sum "$f" | cut -d' ' -f1); if [ "$h" != "SIZE-ONLY" ] && [ "$gsha" != "$h" ]; then echo "SHA-FAIL $f"; exit 1; fi; echo "OK $f ($got bytes)"; }
+          v PL-course-materials/book/Concepts_of_Programming_Languages_10th_Sebesta.pdf 3996270 2a4dd7417145344cba017f9766ee2b68df1943203216dcb06ab5fc392393e1d7
+          v PL-course-materials/slides/PL_Slides1-12.rar 3803203 9fa4c532c5a7f853638713080ee5a4f465a5e9858224a377306efd6bea44a41a
+          v PL-course-materials/sample-questions/PL_sample_questions.zip 760147 5147b2670198ef86ecb20f4c3e8b8fbfa2f988fdf960a403ca0d210e31a0b04e
+          v dl/jozve_PL.zip 125690502 9db482f5a715aa059a175cc021d394f49200df1e63c08a2078c07a2ed1a12e1b
+          v dl/Tarahi_Zaban_Barnamenevisi.zip 1706798892 SIZE-ONLY
+          if [ -s dl/jozve_PL.zip ]; then unzip -l dl/jozve_PL.zip > PL-course-materials/contents-jozve.txt || echo "zip listing failed"; fi
+          if [ -s dl/Tarahi_Zaban_Barnamenevisi.zip ]; then unzip -l dl/Tarahi_Zaban_Barnamenevisi.zip > PL-course-materials/contents-archive.txt || echo "zip listing failed"; fi
+
+      - name: Publish release with large files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSETS=""
+          [ -s dl/jozve_PL.zip ] && ASSETS="$ASSETS dl/jozve_PL.zip"
+          [ -s dl/Tarahi_Zaban_Barnamenevisi.zip ] && ASSETS="$ASSETS dl/Tarahi_Zaban_Barnamenevisi.zip"
+          if [ -z "$ASSETS" ]; then echo "No large files available yet; skipping release"; exit 0; fi
+          printf '%s\n' 'فایل‌های حجیم درس پیاده‌سازی زبان‌های برنامه‌نویسی (PL)' '' '- `jozve_PL.zip` — جزوه کامل درس (۱۲۰MB)' '- `Tarahi_Zaban_Barnamenevisi.zip` — آرشیو ویدئو و صوت کلاس‌ها (۱٫۶GB)' '' 'این ریلیز به‌صورت خودکار توسط GitHub Actions ساخته و با سایز/چک‌سام راستی‌آزمایی شده است.' > notes.md
+          gh release create pl-course-materials --title 'فایل‌های حجیم درس PL' --notes-file notes.md $ASSETS || gh release upload pl-course-materials $ASSETS --clobber
+
+      - name: Commit materials
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A PL-course-materials
+          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
+          git commit -m "Add PL course materials from source links [skip ci]"
+          git push
