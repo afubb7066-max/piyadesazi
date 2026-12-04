@@ -1,1 +1,1 @@
-probe file to test push_files access - safe to delete
+probe: checking push_files availability (safe to delete)
