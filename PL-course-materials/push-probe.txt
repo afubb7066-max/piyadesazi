@@ -1,1 +1,1 @@
-push_files probe - diagnostic ping to verify write permissions are restored
+push_files availability probe - safe to delete
