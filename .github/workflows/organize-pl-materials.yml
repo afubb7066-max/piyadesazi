@@ -1,0 +1,159 @@
+name: Organize PL materials (extract and commit)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'PL-course-materials/organize.flag'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: organize-pl
+  cancel-in-progress: false
+
+jobs:
+  organize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install unar and download archives from release
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unar
+          mkdir -p dl
+          curl -fL --retry 3 --retry-delay 10 -o dl/jozve_PL.zip \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/pl-course-materials/jozve_PL.zip"
+          curl -fL --retry 3 --retry-delay 10 -o dl/Tarahi_Zaban_Barnamenevisi.zip \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/pl-course-materials/Tarahi_Zaban_Barnamenevisi.zip"
+          echo '9db482f5a715aa059a175cc021d394f49200df1e63c08a2078c07a2ed1a12e1b  dl/jozve_PL.zip' | sha256sum -c -
+          echo 'a2a4f36a1d52547d10d44a896f343f8dd2ce7429d3c201c7e8c188096be890e1  dl/Tarahi_Zaban_Barnamenevisi.zip' | sha256sum -c -
+
+      - name: Extract archives
+        run: |
+          set -e
+          mkdir -p work/tar work/jozve
+          unzip -q dl/Tarahi_Zaban_Barnamenevisi.zip -d work/tar
+          unzip -q dl/jozve_PL.zip -d work/jozve
+
+      - name: Organize session recordings
+        run: |
+          set -e
+          BASE="$GITHUB_WORKSPACE/PL-course-materials"
+          mkdir -p "$BASE/videos" "$BASE/audio" "$BASE/videos/بهمن 1400" "$BASE/audio/بهمن 1400"
+          extract_one () {
+            rar="$1"; dest="$2"
+            tmp=$(mktemp -d)
+            unar -q -D -o "$tmp" "$rar" > /dev/null
+            n=$(find "$tmp" -type f | wc -l)
+            if [ "$n" -eq 1 ]; then
+              f=$(find "$tmp" -type f | head -n 1)
+              ext=$(printf '%s' "${f##*.}" | tr 'A-Z' 'a-z')
+              mv "$f" "$dest.$ext"
+            else
+              mkdir -p "$dest"
+              find "$tmp" -type f -exec mv {} "$dest"/ \;
+            fi
+            rm -rf "$tmp"
+          }
+          ROOT="$GITHUB_WORKSPACE/work/tar/Tarahi Zaban Barnamenevisi Navabi"
+          cd "$ROOT"
+          for grp in */; do
+            grp="${grp%/}"
+            if [ "$grp" = "Bahman 1400" ]; then
+              for sub in "$grp"/*/; do
+                num=$(basename "$sub")
+                if [ -z "$(find "$sub" -type f -print -quit)" ]; then echo "skip empty $grp/$num"; continue; fi
+                for r in "$sub"mp3-*.rar; do [ -e "$r" ] && extract_one "$r" "$BASE/audio/بهمن 1400/جلسه $num"; done
+                for r in "$sub"mp4-*.rar; do [ -e "$r" ] && extract_one "$r" "$BASE/videos/بهمن 1400/جلسه $num"; done
+              done
+            else
+              if [ -z "$(find "$grp" -type f -print -quit)" ]; then echo "skip empty $grp"; continue; fi
+              num=$(printf '%02d' "$grp")
+              for r in "$grp"mp3-*.rar; do [ -e "$r" ] && extract_one "$r" "$BASE/audio/جلسه $num"; done
+              for r in "$grp"mp4-*.rar; do [ -e "$r" ] && extract_one "$r" "$BASE/videos/جلسه $num"; done
+            fi
+          done
+          cd "$GITHUB_WORKSPACE"
+          unar -q -D -o "$BASE/slides" "$ROOT/Slides1-12.rar"
+
+      - name: Organize jozve and sample questions
+        run: |
+          set -e
+          BASE="$GITHUB_WORKSPACE/PL-course-materials"
+          find "$GITHUB_WORKSPACE/work/jozve/جزوه/1" -maxdepth 1 -name '*.pdf' -print0 | while IFS= read -r -d '' f; do
+            b=$(basename "$f")
+            if [ "$b" = "chapter 9.pdf" ]; then b='فصل 9.pdf'; fi
+            cp "$f" "$BASE/jozve/$b"
+          done
+          find "$GITHUB_WORKSPACE/work/jozve/جزوه/2" -maxdepth 1 -name '*.pdf' -print0 | while IFS= read -r -d '' f; do
+            cp "$f" "$BASE/jozve/جزوه کامل - اسکن.pdf"
+          done
+          rm -f "$BASE/slides/PL_Slides1-12.rar"
+          mkdir -p "$GITHUB_WORKSPACE/work/sq"
+          unzip -q "$BASE/sample-questions/PL_sample_questions.zip" -d "$GITHUB_WORKSPACE/work/sq"
+          find "$GITHUB_WORKSPACE/work/sq" -type f -exec mv {} "$BASE/sample-questions/" \;
+          rm -f "$BASE/sample-questions/PL_sample_questions.zip"
+
+      - name: Guard oversized files and build report
+        run: |
+          set -e
+          BASE="$GITHUB_WORKSPACE/PL-course-materials"
+          BIG=$(find "$BASE" -type f -size +99M -print || true)
+          if [ -n "$BIG" ]; then
+            echo "Removing files over 99MB from worktree (git limit):"
+            printf '%s\n' "$BIG"
+            printf '%s\n' "$BIG" | while IFS= read -r f; do rm -f "$f"; done
+          fi
+          {
+            echo '# گزارش سازمان‌دهی (استخراج از آرشیوها)'
+            echo ''
+            echo "- زمان: $(date -u '+%Y-%m-%d %H:%M') UTC"
+            echo '- منبع: Release assets (jozve_PL.zip و Tarahi_Zaban_Barnamenevisi.zip) + PL_Slides1-12.rar'
+            echo ''
+            echo '## ویدیوها (videos/)'
+            find "$BASE/videos" -type f -printf '%s بایت — %P\n' | sort -k2
+            echo ''
+            echo '## صوت‌ها (audio/)'
+            find "$BASE/audio" -type f -printf '%s بایت — %P\n' | sort -k2
+            echo ''
+            echo '## جزوه‌ها (jozve/)'
+            find "$BASE/jozve" -type f -printf '%s بایت — %P\n'
+            echo ''
+            echo '## اسلایدها (slides/)'
+            find "$BASE/slides" -type f -printf '%s بایت — %P\n'
+            echo ''
+            echo '## نمونه سوالات (sample-questions/)'
+            find "$BASE/sample-questions" -type f -printf '%s بایت — %P\n'
+          } > "$BASE/ORGANIZE-REPORT.md"
+
+      - name: Commit and push (batched)
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git pull --rebase origin main || true
+
+          git add PL-course-materials/jozve PL-course-materials/slides PL-course-materials/sample-questions PL-course-materials/ORGANIZE-REPORT.md
+          git diff --cached --quiet || { git commit -m 'content(PL): extract jozve, slides and sample questions'; git push origin HEAD:main; }
+
+          git add PL-course-materials/audio
+          git diff --cached --quiet || { git commit -m 'content(PL): add session audio (mp3)'; git push origin HEAD:main; }
+
+          git add "PL-course-materials/videos/جلسه 00.mp4" "PL-course-materials/videos/جلسه 01.mp4" "PL-course-materials/videos/جلسه 02.mp4" "PL-course-materials/videos/جلسه 04.mp4" "PL-course-materials/videos/جلسه 05.mp4" "PL-course-materials/videos/جلسه 06.mp4" "PL-course-materials/videos/جلسه 07.mp4" "PL-course-materials/videos/جلسه 08.mp4" "PL-course-materials/videos/جلسه 09.mp4" "PL-course-materials/videos/جلسه 10.mp4" "PL-course-materials/videos/جلسه 11.mp4"
+          git diff --cached --quiet || { git commit -m 'content(PL): add session videos 00-11 (mp4)'; git push origin HEAD:main; }
+
+          for n in 12 13 14 15 16 17 18 19 20 21 22; do git add "PL-course-materials/videos/جلسه $n.mp4"; done
+          git add "PL-course-materials/videos/بهمن 1400"
+          git diff --cached --quiet || { git commit -m 'content(PL): add session videos 12-22 and Bahman 1400 (mp4)'; git push origin HEAD:main; }
+
+          if [ -n "$(git status --porcelain)" ]; then
+            echo 'WARNING: uncommitted leftovers:'
+            git status --porcelain
+          fi
