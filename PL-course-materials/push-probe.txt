@@ -1,1 +1,1 @@
-probe: push_files availability check - safe to delete
+probe: testing push_files permission recovery (can be deleted)
