@@ -1,7 +1,7 @@
 # لینک‌های مستقیم دانلود — ترتیب مهم نیست؛ هر لینک با سایز/SHA-256 شناسایی و در مسیر درست قرار می‌گیرد
-# ذخیرهٔ این فایل = اجرای خودکار «Fetch PL course materials» | trigger: run-1 2026-12-04
-URL_1=https://dl.telegramdownloader.net/dl/ds5yzyyj25.1796394869.713044df1ad81ee3
-URL_2=https://dl2.telegramdownloader.net/dl/4skc3zxu7t.1796395046.30906caf664f57f9
-URL_3=https://dl2.telegramdownloader.net/dl/dtb2nxeb25.1796395122.a0184a530148163d
-URL_4=https://dl.telegramdownloader.net/dl/7a5f82amd2.1796395135.223dd734084b2a53
-URL_5=https://dl2.telegramdownloader.net/dl/br8btzx5q4.1796395178.c67a66b96cba1131
+# ذخیرهٔ این فایل = اجرای خودکار «Fetch PL course materials» | trigger: run-2 2026-12-04 — دستهٔ دوم لینک‌ها
+URL_1=https://dl.telegramdownloader.net/dl/grps4hq7my.1796473765.accee987ebc75206
+URL_2=https://dl2.telegramdownloader.net/dl/pbhnz8xmyh.1796473780.ca55083ce376ea87
+URL_3=https://dl2.telegramdownloader.net/dl/a8sxcqsn7y.1796473791.084c121815fa18fd
+URL_4=https://dl.telegramdownloader.net/dl/uurrxfhaxe.1796473800.5c3f35c3346dad3b
+URL_5=https://dl2.telegramdownloader.net/dl/uqw22gtx7j.1796473809.2c782645dc5720be
