@@ -17,53 +17,90 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Fetch files from links.txt
+      - name: Download, fingerprint and route
         run: |
           set -uo pipefail
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-          L=PL-course-materials/links.txt
-          mkdir -p PL-course-materials/book PL-course-materials/slides PL-course-materials/sample-questions dl
-          get() { local key="$1" out="$2"; local url; url=$(grep "^${key}=" "$L" | head -1 | cut -d= -f2-); if [ -s "$out" ]; then echo "HAVE $out"; return 0; fi; if [ -n "$url" ] && [ "$url" != "PENDING" ]; then echo "GET $key"; curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 -A "$UA" -o "$out" "$url" || { echo "FAILED $key"; rm -f "$out"; }; else echo "SKIP $key (PENDING)"; fi; }
-          get BOOK_URL PL-course-materials/book/Concepts_of_Programming_Languages_10th_Sebesta.pdf
-          get SLIDES_URL PL-course-materials/slides/PL_Slides1-12.rar
-          get SAMPLES_URL PL-course-materials/sample-questions/PL_sample_questions.zip
-          get JOZVE_URL dl/jozve_PL.zip
-          get ARCHIVE_URL dl/Tarahi_Zaban_Barnamenevisi.zip
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+          L='PL-course-materials/links.txt'
+          S='PL-course-materials/STATUS.md'
+          mkdir -p dl staging PL-course-materials/book PL-course-materials/slides PL-course-materials/sample-questions PL-course-materials/unsorted
+          : > urls.list
+          n=0
+          while IFS='=' read -r k v; do
+            [ -n "$k" ] || continue
+            case "$k" in '#'*) continue ;; esac
+            v=$(printf '%s' "$v" | tr -d '\r' | sed 's/[[:space:]]*$//')
+            case "$v" in
+              http://*|https://*) n=$((n+1)); printf '%s %s\n' "$k" "$v" >> urls.list ;;
+            esac
+          done < "$L"
 
-      - name: Verify checksums
-        run: |
-          set -euo pipefail
-          v() { local f="$1" s="$2" h="$3"; if [ ! -s "$f" ]; then echo "MISSING $f"; return 0; fi; local got; got=$(stat -c%s "$f"); if [ "$got" != "$s" ]; then echo "SIZE-FAIL $f got=$got exp=$s"; exit 1; fi; local gsha; gsha=$(sha256sum "$f" | cut -d' ' -f1); if [ "$h" != "SIZE-ONLY" ] && [ "$gsha" != "$h" ]; then echo "SHA-FAIL $f"; exit 1; fi; echo "OK $f ($got bytes)"; }
-          v PL-course-materials/book/Concepts_of_Programming_Languages_10th_Sebesta.pdf 3996270 2a4dd7417145344cba017f9766ee2b68df1943203216dcb06ab5fc392393e1d7
-          v PL-course-materials/slides/PL_Slides1-12.rar 3803203 9fa4c532c5a7f853638713080ee5a4f465a5e9858224a377306efd6bea44a41a
-          v PL-course-materials/sample-questions/PL_sample_questions.zip 760147 5147b2670198ef86ecb20f4c3e8b8fbfa2f988fdf960a403ca0d210e31a0b04e
-          v dl/jozve_PL.zip 125690502 9db482f5a715aa059a175cc021d394f49200df1e63c08a2078c07a2ed1a12e1b
-          v dl/Tarahi_Zaban_Barnamenevisi.zip 1706798892 SIZE-ONLY
-          if [ -s dl/jozve_PL.zip ]; then unzip -l dl/jozve_PL.zip > PL-course-materials/contents-jozve.txt || echo "zip listing failed"; fi
-          if [ -s dl/Tarahi_Zaban_Barnamenevisi.zip ]; then unzip -l dl/Tarahi_Zaban_Barnamenevisi.zip > PL-course-materials/contents-archive.txt || echo "zip listing failed"; fi
+          {
+            echo '# گزارش پایپ‌لاین دریافت فایل‌های درس PL'
+            echo ''
+            echo "- زمان اجرا: $(date -u '+%Y-%m-%d %H:%M') UTC روی GitHub Actions"
+            echo "- تعداد لینک معتبر در links.txt: $n"
+            echo ''
+            echo '## نتیجه هر لینک'
+            echo ''
+          } > "$S"
 
-      - name: Publish release with large files
+          i=0
+          while read -r k url; do
+            i=$((i+1))
+            out="dl/part-$i.bin"
+            echo "GET $i ($k)"
+            if curl -fL --compressed --retry 3 --retry-delay 10 --connect-timeout 30 -A "$UA" -o "$out" "$url" < /dev/null; then
+              sz=$(stat -c%s "$out")
+              h=$(sha256sum "$out" | cut -d' ' -f1)
+              dest=''
+              case "$h" in
+                2a4dd7417145344cba017f9766ee2b68df1943203216dcb06ab5fc392393e1d7) dest='PL-course-materials/book/Concepts_of_Programming_Languages_10th_Sebesta.pdf' ;;
+                9fa4c532c5a7f853638713080ee5a4f465a5e9858224a377306efd6bea44a41a) dest='PL-course-materials/slides/PL_Slides1-12.rar' ;;
+                5147b2670198ef86ecb20f4c3e8b8fbfa2f988fdf960a403ca0d210e31a0b04e) dest='PL-course-materials/sample-questions/PL_sample_questions.zip' ;;
+                9db482f5a715aa059a175cc021d394f49200df1e63c08a2078c07a2ed1a12e1b) dest='dl/jozve_PL.zip' ;;
+              esac
+              if [ -z "$dest" ] && [ "$sz" -eq 1706798892 ]; then dest='dl/Tarahi_Zaban_Barnamenevisi.zip'; fi
+              if [ -z "$dest" ]; then
+                if [ "$sz" -ge 104857600 ]; then dest="dl/unknown-big-$sz.bin"; else dest="PL-course-materials/unsorted/unknown-$sz.bin"; fi
+              fi
+              mkdir -p "$(dirname "$dest")"
+              mv "$out" "$dest"
+              case "$dest" in
+                *.zip) b=$(basename "$dest"); unzip -l "$dest" > "PL-course-materials/contents-$b.txt" 2>/dev/null || true ;;
+              esac
+              echo "- لینک $i ($k): OK — $sz بایت — مقصد: $dest" >> "$S"
+            else
+              rm -f "$out"
+              msg=$(curl -s --compressed -A "$UA" -r 0-0 --max-time 30 "$url" < /dev/null | head -c 120 | tr '\n' ' ')
+              echo "- لینک $i ($k): DOWNLOAD-FAILED — پیام سرور: $msg" >> "$S"
+            fi
+          done < urls.list
+          echo '---- STATUS ----'
+          cat "$S"
+
+      - name: Publish big files as release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ASSETS=""
-          [ -s dl/jozve_PL.zip ] && ASSETS="$ASSETS dl/jozve_PL.zip"
-          [ -s dl/Tarahi_Zaban_Barnamenevisi.zip ] && ASSETS="$ASSETS dl/Tarahi_Zaban_Barnamenevisi.zip"
-          if [ -z "$ASSETS" ]; then echo "No large files available yet; skipping release"; exit 0; fi
-          printf '%s\n' 'فایل‌های حجیم درس پیاده‌سازی زبان‌های برنامه‌نویسی (PL)' '' '- `jozve_PL.zip` — جزوه کامل درس (۱۲۰MB)' '- `Tarahi_Zaban_Barnamenevisi.zip` — آرشیو ویدئو و صوت کلاس‌ها (۱٫۶GB)' '' 'این ریلیز به‌صورت خودکار توسط GitHub Actions ساخته و با سایز/چک‌سام راستی‌آزمایی شده است.' > notes.md
+          ASSETS=$(find dl -type f -size +99M | sort)
+          if [ -z "$ASSETS" ]; then echo 'No big file available this run; skipping release'; exit 0; fi
+          printf '%s\n' 'فایل‌های حجیم درس پیاده‌سازی زبان‌های برنامه‌نویسی' '' 'این فایل‌ها به‌دلیل عبور از سقف ۱۰۰ مگابایتی گیت‌هاب به‌صورت Release asset منتشر شده‌اند:' '' 'گزارش هر اجرا: PL-course-materials/STATUS.md' > notes.md
           gh release create pl-course-materials --title 'فایل‌های حجیم درس PL' --notes-file notes.md $ASSETS || gh release upload pl-course-materials $ASSETS --clobber
+          for a in $ASSETS; do echo "RELEASED $a"; done
 
-      - name: Commit materials
+      - name: Commit fetched files and status
         run: |
           set -e
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A PL-course-materials
-          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
-          git commit -m "Add PL course materials from source links [skip ci]"
-          git push
+          if git diff --cached --quiet; then echo 'Nothing to commit'; exit 0; fi
+          git commit -m 'chore(PL): auto-fetch course materials [skip ci]'
+          git pull --rebase origin main || true
+          git push origin HEAD:main
